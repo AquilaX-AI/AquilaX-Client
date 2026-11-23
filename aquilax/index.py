@@ -531,6 +531,15 @@ def _print_welcome(version):
 
 
 def main():
+    # Windows consoles often use a code page that can't encode the box-drawing and finding text,
+    # which made printing the results raise instead of showing them.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except Exception:
+                pass
+
     parser = argparse.ArgumentParser(description="Aquilax API Client", add_help=False)
 
     config = load_config()
