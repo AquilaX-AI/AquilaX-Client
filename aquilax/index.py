@@ -5,6 +5,7 @@ import requests
 from aquilax.client import APIClient
 from .config import ClientConfig
 from aquilax.logger import logger
+from aquilax.policy import PolicyError, SCANNERS, build_policy_overrides, describe_policy_overrides
 import os
 from tabulate import tabulate
 import time
@@ -16,10 +17,40 @@ import shutil
 colorama.init(autoreset=True)
 CONFIG_PATH = os.path.expanduser("~/.aquilax/config.json")
 
-ALL_SCANNERS = [
-    'pii_scanner', 'secret_scanner', 'iac_scanner', 'sast_scanner',
-    'sca_scanner', 'container_scanner', 'image_scanner', 'cicd_scanner'
-]
+def add_policy_arguments(parser):
+    group = parser.add_argument_group('scan policy (this scan only, on top of the group policy)')
+    group.add_argument('--exclude', action='append', metavar='PATTERN',
+                       help="Leave paths out of this scan, e.g. '*/assets/*' or '*.min.js'. Repeat it or separate patterns with commas")
+    group.add_argument('--scanners', nargs='+', metavar='NAME',
+                       help=f"Run only these scanners: {', '.join(SCANNERS)}")
+    group.add_argument('--enable-scanner', action='append', metavar='NAME', help='Turn a scanner on for this scan')
+    group.add_argument('--disable-scanner', action='append', metavar='NAME', help='Turn a scanner off for this scan')
+    group.add_argument('--policy-file', metavar='FILE',
+                       help='JSON file with "ignore" and "scanners" for this scan; the options above are applied on top of it')
+
+
+def policy_overrides_from_args(args, parser):
+    try:
+        overrides = build_policy_overrides(
+            exclude=args.exclude,
+            only=args.scanners,
+            enable=args.enable_scanner,
+            disable=args.disable_scanner,
+            policy_file=args.policy_file,
+            warn=lambda message: print(f"{Fore.YELLOW}{message}{Style.RESET_ALL}"),
+        )
+    except PolicyError as e:
+        parser.error(str(e))
+    if overrides:
+        for line in describe_policy_overrides(overrides):
+            print(line)
+    return overrides
+
+
+def warn_if_policy_ignored(overrides, scan_response):
+    if overrides and 'policy_overrides' not in scan_response:
+        print(f"{Fore.YELLOW}Warning: this AquilaX server doesn't support per-scan policy options yet, "
+              f"so the group's security policy was used.{Style.RESET_ALL}")
 
 
 def load_config():
@@ -530,6 +561,7 @@ def main():
     ci_parser.add_argument('--output-dir', default='.', help='Directory to save the PDF report')
     ci_parser.add_argument('--save-pdf', action='store_true', help='Save the PDF report locally')
     ci_parser.add_argument('--format', choices=['json', 'table'], default='table', help='Output format: json or table')
+    add_policy_arguments(ci_parser)
 
     # Pull command
     pull_parser = subparsers.add_parser('pull', help='Fetch scan by scan_id')
@@ -541,13 +573,14 @@ def main():
     # Scan command
     scan_parser = subparsers.add_parser('scan', help='Start a scan with Git URI')
     scan_parser.add_argument('git', help='Git repository URI')
-    scan_parser.add_argument('--scanners', nargs='+', default=['pii_scanner', 'secret_scanner', "iac_scanner", "sast_scanner", "sca_scanner", "container_scanner", "image_scanner", "cicd_scanner"], help='Scanners to use')
-    scan_parser.add_argument('--public', type=bool, default=True, help='Set scan visibility to public')
-    scan_parser.add_argument('--frequency', default='Once', help='Scan frequency')
-    scan_parser.add_argument('--tags', nargs='+', default=['aquilax', 'cli', 'tool'], help='Tags for the scan')
+    # Accepted so existing scripts keep working; the server never used them.
+    scan_parser.add_argument('--public', type=bool, default=True, help=argparse.SUPPRESS)
+    scan_parser.add_argument('--frequency', default='Once', help=argparse.SUPPRESS)
+    scan_parser.add_argument('--tags', nargs='+', default=['aquilax', 'cli', 'tool'], help=argparse.SUPPRESS)
     scan_parser.add_argument('--format', choices=['json', 'table'], default='table', help='Output format: json or table')
     scan_parser.add_argument('--sync', action='store_true', help="Enable sync mode to fetch scan results periodically")
     scan_parser.add_argument('--branch', default='main', help='Git branch to scan (default: main)')
+    add_policy_arguments(scan_parser)
 
     get_parser = subparsers.add_parser('get', help='Get information')
     get_subparsers = get_parser.add_subparsers(dest='get_command')
@@ -696,8 +729,9 @@ def main():
                 print("Group ID is not set. Please set it using --set-group <group_id>.")
                 return
 
-            # Start Scan
-            scan_response = client.start_scan(   org_id, group_id, args.git, args.branch  )
+            overrides = policy_overrides_from_args(args, scan_parser)
+            scan_response = client.start_scan(org_id, group_id, args.git, args.branch, policy_overrides=overrides)
+            warn_if_policy_ignored(overrides, scan_response)
             scan_id = scan_response.get('scan_id')
 
             if scan_id:
@@ -830,6 +864,8 @@ def main():
             elif since_last_scan:
                 print(f"Diff scan against: the last completed scan of {branch}")
 
+            overrides = policy_overrides_from_args(args, ci_parser)
+
             try:
                 scan_response = client.start_scan(
                     org_id,
@@ -837,8 +873,10 @@ def main():
                     args.git,
                     branch,
                     diff_base=diff_base,
-                    diff_since_last_scan=since_last_scan
+                    diff_since_last_scan=since_last_scan,
+                    policy_overrides=overrides
                 )
+                warn_if_policy_ignored(overrides, scan_response)
             except requests.RequestException as req_err:
                 logger.error(f"API request failed: {str(req_err)}")
                 print(f"{Fore.RED}API request failed: {str(req_err)}{Style.RESET_ALL}")

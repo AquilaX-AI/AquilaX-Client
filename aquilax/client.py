@@ -77,7 +77,7 @@ class APIClient:
             print("Please run 'aquilax login <token>' to set your API token.")
             print("If you don't have an API token, please visit https://aquilax.ai to generate one.")
 
-    def start_scan(self, org_id, group_id, git_uri, branch, diff_base=None, diff_since_last_scan=False):
+    def start_scan(self, org_id, group_id, git_uri, branch, diff_base=None, diff_since_last_scan=False, policy_overrides=None):
         # Normalize Azure DevOps URLs (remove embedded username)
         normalized_git_uri = normalize_azure_url(git_uri)
 
@@ -90,10 +90,20 @@ class APIClient:
             data['diff_base'] = diff_base
         elif diff_since_last_scan:
             data['diff_since_last_scan'] = True
+        if policy_overrides:
+            data['policy_overrides'] = policy_overrides
         headers = self.headers.copy()
         headers['Content-Type'] = 'application/json'
 
         response = requests.post(f"{self.base_url}/v2/scan?org={org_id}&group={group_id}", headers=headers, json=data, verify=self.verify_host)
+        if response.status_code == 400:
+            try:
+                body = response.json()
+                message = body.get('error') if isinstance(body, dict) else None
+            except ValueError:
+                message = response.text.strip()[:300]
+            if message:
+                raise ValueError(f"The scan was not started: {message}")
         response.raise_for_status()
         return response.json()
 

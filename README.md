@@ -230,7 +230,6 @@ aquilax scan <git_uri> [options]
 **Options:**
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--scanners` | List of scanners to use | All 8 scanners |
 | `--branch` | Git branch to scan | `main` |
 | `--sync` | Enable real-time monitoring | Disabled |
 | `--format` | Output format (`json` or `table`) | `table` |
@@ -243,8 +242,8 @@ aquilax scan https://github.com/myorg/myrepo
 # Scan specific branch with real-time updates
 aquilax scan https://github.com/myorg/myrepo --branch develop --sync
 
-# Run only specific scanners
-aquilax scan https://github.com/myorg/myrepo --scanners secret_scanner sast_scanner
+# Run only specific scanners (see "Per-scan policy" below)
+aquilax scan https://github.com/myorg/myrepo --scanners secret sast
 
 # Output results as JSON
 aquilax scan https://github.com/myorg/myrepo --format json
@@ -271,6 +270,7 @@ aquilax ci-scan <git_uri> [options]
 | `--format` | Output format (`json` or `table`) | `table` |
 | `--output-dir` | Directory for PDF reports | Current directory |
 | `--save-pdf` | Save PDF report locally | Disabled |
+| `--exclude`, `--scanners`, `--enable-scanner`, `--disable-scanner`, `--policy-file` | Change the security policy for this scan only; see [Per-scan policy](#per-scan-policy) | Group policy |
 
 **CI/CD Examples:**
 
@@ -360,6 +360,46 @@ As with all diff scans, the project's dashboards keep showing its latest full sc
 scan regularly (for example a nightly scheduled pipeline without these flags).
 
 ---
+
+##### Per-scan policy
+
+`scan` and `ci-scan` run with the group's security policy. These options change it for one scan only,
+without editing the group policy, and later scans are not affected:
+
+| Option | What it does |
+|--------|--------------|
+| `--exclude PATTERN` | Leave paths out of this scan, added to the group's ignore list. Repeat it or separate patterns with commas. `*/assets/*` matches an `assets` folder at any depth, `*.min.js` any minified file, `docs` a top-level folder |
+| `--scanners NAME ...` | Run only these scanners |
+| `--enable-scanner NAME` | Turn one scanner on (repeatable) |
+| `--disable-scanner NAME` | Turn one scanner off (repeatable) |
+| `--policy-file FILE` | Read `ignore` and `scanners` from a JSON file; the options above are applied on top of it |
+
+Scanner names: `compliance`, `secret`, `pii`, `sast`, `sca`, `container`, `iac`, `api`, `malware`, `vibe`, `securitron`, `dast`, `code_quality`.
+Your plan still decides which scanners can run: turning on a scanner the plan doesn't include has no effect.
+
+```bash
+# Skip third-party assets and minified files in this scan
+aquilax ci-scan "$CI_PROJECT_URL.git" --exclude '*/assets/*' --exclude '*.min.js'
+
+# Only code analysis and dependencies
+aquilax ci-scan "$CI_PROJECT_URL.git" --scanners sast sca
+
+# Everything in the group policy except DAST
+aquilax ci-scan "$CI_PROJECT_URL.git" --disable-scanner dast
+
+# From a file kept in the repository
+aquilax ci-scan "$CI_PROJECT_URL.git" --policy-file .aquilax-scan.json
+```
+
+`.aquilax-scan.json`:
+```json
+{
+  "ignore": ["*/assets/*", "*.min.js", "docs"],
+  "scanners": {"sast": true, "sca": true, "dast": false}
+}
+```
+
+Quote patterns that contain `*` so your shell doesn't expand them.
 
 #### 🔎 Local Code Analysis
 
