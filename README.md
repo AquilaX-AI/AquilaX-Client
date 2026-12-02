@@ -374,7 +374,7 @@ without editing the group policy, and later scans are not affected:
 | `--disable-scanner NAME` | Turn one scanner off (repeatable) |
 | `--policy-file FILE` | Read `ignore` and `scanners` from a JSON file; the options above are applied on top of it |
 
-Scanner names: `compliance`, `secret`, `pii`, `sast`, `sca`, `container`, `iac`, `api`, `malware`, `vibe`, `securitron`, `dast`, `code_quality`.
+Scanner names: `compliance`, `secret`, `pii`, `sast`, `sca`, `container`, `iac`, `api`, `malware`, `vibe`, `securitron`, `dast`, `code_quality`, `logic` (Business Logic, Ultimate plan).
 Your plan still decides which scanners can run: turning on a scanner the plan doesn't include has no effect.
 
 ```bash

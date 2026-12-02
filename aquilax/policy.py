@@ -7,7 +7,7 @@ import json
 
 SCANNERS = (
     "compliance", "secret", "pii", "sast", "sca", "container", "iac",
-    "api", "malware", "vibe", "securitron", "dast", "code_quality",
+    "api", "malware", "vibe", "securitron", "dast", "code_quality", "logic",
 )
 
 ALIASES = {
@@ -15,6 +15,7 @@ ALIASES = {
     "containers": "container",
     "ai_code": "vibe",
     "codequality": "code_quality",
+    "business_logic": "logic",
     "pii_scanner": "pii",
     "secret_scanner": "secret",
     "iac_scanner": "iac",
